@@ -2319,20 +2319,29 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
                                 `New state: '${ state }', new visibility state: '${ visibilityState }'`
         );
 
-        if ( currentState !== state || currentVisibilityState !== visibilityState ) {
+        // Picking the state the room is already in - from the menu, or by applying a template that
+        // matches it - is not a failure. It used to leave `result` false and was logged as "failed due
+        // unknown error", in the server's logs channel too.
+        const isUnchanged = currentState === state && currentVisibilityState === visibilityState;
+
+        if ( !isUnchanged ) {
             await PermissionsManager.$.ensureChannelBotConnectivityPermissions( channel );
 
-            const editStatePromise = PermissionsManager.$.editChannelAudiencePermissions( channel, roles, {
+            // `then` before `catch`: the other way round, the `then` ran after a caught rejection as
+            // well, and a failed edit was reported as done.
+            await PermissionsManager.$.editChannelAudiencePermissions( channel, roles, {
                 Connect: state === "public",
                 ViewChannel: visibilityState === "shown"
-            } );
-
-            await editStatePromise
-                .catch( ( error ) => this.logger.error( this.editChannelPrivacyState, "", error ) )
-                .then( () => ( result = true ) );
+            } )
+                .then( () => ( result = true ) )
+                .catch( ( error ) => this.logger.error( this.editChannelPrivacyState, "", error ) );
         }
 
-        await this.log( initiator, channel, this.editChannelPrivacyState, newState, { result } );
+        await this.log( initiator, channel, this.editChannelPrivacyState, newState, { result, isUnchanged } );
+
+        if ( isUnchanged ) {
+            return true;
+        }
 
         if ( result ) {
             await UserMasterChannelDataModel.$.setDataByDynamicChannel( initiator.user.id, channel, {
@@ -3288,6 +3297,11 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
                 break;
 
             case this.editChannelPrivacyState:
+                if ( meta.isUnchanged ) {
+                    message = `🐵️/🙈/🌐/🚫 \`${ initiatorDisplayName }\` picked **${ action }**, which the channel already was - nothing changed`;
+                    break;
+                }
+
                 if ( !meta.result ) {
                     message = `🐵️/🙈/🌐/🚫 \`${ initiatorDisplayName }\` tried to set channel privacy state but failed due unknown error`;
                     break;
@@ -3304,7 +3318,10 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
                         await this.log( initiator, channel, this.editChannelState, action, meta );
                         break;
                 }
-                break;
+
+                // The line was written by the call above. Falling through went on to log an empty
+                // message: a blank admin line, and a bare "❯❯" embed in the server's logs channel.
+                return;
 
             case this.editChannelRegion:
                 if ( !meta.result ) {

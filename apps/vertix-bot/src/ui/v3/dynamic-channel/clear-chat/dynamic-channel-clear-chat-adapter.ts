@@ -8,6 +8,7 @@ import { removePreviousClearNotices } from "@vertix.gg/bot/src/utils/clear-chat"
 import { DynamicExecutionAdapterBuilder } from "@vertix.gg/bot/src/ui/v3/dynamic-channel/base/dynamic-execution-adapter-builder";
 
 import type { APIEmbed } from "discord.js";
+import type { UISerializationComponentSchemaResult } from "@vertix.gg/definitions/src/ui-serialization-definitions";
 import type { UIDefaultButtonChannelVoiceInteraction } from "@vertix.gg/gui/src/bases/ui-interaction-interfaces";
 import type { DynamicChannelService } from "@vertix.gg/bot/src/services/dynamic-channel-service";
 
@@ -75,22 +76,26 @@ const DynamicChannelClearChatAdapter = new DynamicExecutionAdapterBuilder<UIDefa
                             context.getComponent().switchEmbedsGroup(
                                 "VertixBot/UI-V3/DynamicChannelClearChatSuccessEmbedGroup"
                             );
-                            const component = context.getComponent();
-                            await component.build( {
+                            const noticeArgs = {
                                 ownerDisplayName: await guildGetMemberDisplayName( interaction.channel.guild, interaction.user.id ),
                                 totalMessages: result.deletedCount
-                            } );
-                            const schema = await component.toSchema();
-                            if ( schema.entities?.embeds ) {
-                                await interaction.channel.send( {
-                                    embeds: schema.entities.embeds as unknown as APIEmbed[]
-                                } );
+                            };
+
+                            // The notice is what this build hands back. `toSchema()` afterwards
+                            // builds the component a second time with no args at all, and the
+                            // embed reads who cleared the chat off them - so it threw, after the
+                            // chat was already gone, and the notice never reached the channel.
+                            const schema = await context.getComponent().build( noticeArgs ) as UISerializationComponentSchemaResult;
+
+                            // An embed's schema describes the entity - its name, its type - and
+                            // carries what discord draws under `attributes`.
+                            const embeds = ( schema.entities?.embeds ?? [] ).map( ( embed ) => embed.attributes as APIEmbed );
+
+                            if ( embeds.length ) {
+                                await interaction.channel.send( { embeds } );
                             }
                             // Silent transition - just for tracking
-                            await context.triggerTransition( "ClearSuccess", interaction, {
-                                ownerDisplayName: await guildGetMemberDisplayName( interaction.channel.guild, interaction.user.id ),
-                                totalMessages: result.deletedCount
-                            } );
+                            await context.triggerTransition( "ClearSuccess", interaction, noticeArgs );
                             return;
 
                         case "nothing-to-delete":

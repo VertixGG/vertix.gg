@@ -30,10 +30,12 @@ export const CLIENT_CACHE_MAX_PRESENCES = 10_000;
 /**
  * Lower than the discord.js default of 200.
  *
- * Nothing reads a message out of this cache: `refreshControlPanel()` pulls the control panel with
- * `messages.fetch( { limit: 100 } )`, and a fetch builds its own Collection from the API response -
- * the cache limit is a side effect of storing them, not a cap on what comes back. So this only
- * needs to be large enough for the edit-after-fetch that follows.
+ * Nothing should read a message out of this cache: the bot holds no `GuildMessages` intent, so it
+ * is never told a message was deleted and the cache goes on holding it. `refreshControlPanel()`
+ * fetches its panel with `force`, and its search with `messages.fetch( { limit: 100 } )` builds its
+ * own Collection from the API response - the cache limit is a side effect of storing them, not a
+ * cap on what comes back. So this only needs to be large enough for the edit-after-fetch that
+ * follows. A `messages.fetch( id )` without `force` is answered from here first.
  */
 export const CLIENT_CACHE_MAX_MESSAGES_PER_CHANNEL = 50;
 

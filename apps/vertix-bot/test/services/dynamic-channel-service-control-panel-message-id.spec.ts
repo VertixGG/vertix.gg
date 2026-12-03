@@ -22,6 +22,8 @@ interface IHarnessOptions {
     storedHash?: string | null;
     /** Whether fetching that id still resolves - a panel can be deleted by hand. */
     storedMessageStillExists?: boolean;
+    /** Whether discord.js still holds that message - nothing tells the bot when one is deleted. */
+    storedMessageCached?: boolean;
     /** Whether the bulk search finds a message of the bot's. */
     searchFindsMessage?: boolean;
     /** What the panel adapter draws, before anything is sent. */
@@ -42,6 +44,7 @@ async function makeService( options: IHarnessOptions ) {
         storedMessageId,
         storedHash = null,
         storedMessageStillExists = true,
+        storedMessageCached = false,
         searchFindsMessage = true,
         drawing = PANEL_DRAWING,
         controlChannelId = CONTROL_CHANNEL_ID
@@ -92,16 +95,26 @@ async function makeService( options: IHarnessOptions ) {
         type: ChannelType.GuildText,
         messages: {
             fetch: async( arg: unknown ) => {
-                // discord.js overloads this: a string is one message by id, an options object is
-                // the bulk read. Telling them apart here is the whole point of the change.
-                if ( "string" === typeof arg ) {
-                    recorded.fetchedById.push( arg );
+                // discord.js overloads this: one message by id - as a string, or as options naming
+                // it - or the bulk read. Telling them apart here is the whole point of the change.
+                const byId = "string" === typeof arg
+                    ? { message: arg, force: false }
+                    : arg as { message?: string; force?: boolean };
+
+                if ( byId.message ) {
+                    recorded.fetchedById.push( byId.message );
+
+                    // A fetch by id is answered out of the cache unless it is told to ask, and a
+                    // message deleted on discord's side is still in there.
+                    if ( storedMessageCached && ! byId.force ) {
+                        return aMessage( byId.message );
+                    }
 
                     if ( ! storedMessageStillExists ) {
                         throw new Error( "Unknown Message" );
                     }
 
-                    return aMessage( arg );
+                    return aMessage( byId.message );
                 }
 
                 recorded.bulkFetches++;
@@ -144,6 +157,10 @@ async function makeService( options: IHarnessOptions ) {
                 get: () => ( {
                     render: async() => drawing,
                     editMessage: async( message: { id: string } ) => {
+                        if ( message.id === storedMessageId && ! storedMessageStillExists ) {
+                            throw new Error( "Unknown Message" );
+                        }
+
                         recorded.editedMessageId = message.id;
                     },
                     send: async() => {
@@ -237,6 +254,23 @@ describe( "VertixBot/Services/DynamicChannel - control panel message id", () => 
         await service.refreshControlPanel( guild as never, masterChannelDB as never );
 
         expect( recorded.fetchedById ).toEqual( [ PANEL_MESSAGE_ID ] );
+        expect( recorded.bulkFetches ).toBe( 1 );
+        expect( recorded.editedMessageId ).toBe( OTHER_MESSAGE_ID );
+        expect( recorded.stored ).toEqual( [ { messageId: OTHER_MESSAGE_ID, hash: expect.any( String ) } ] );
+    } );
+
+    // What a server saw: its panel deleted, and every change made in the dashboard afterwards
+    // failing on an edit of the message that was no longer there, for as long as the edits kept
+    // the cached copy from being swept.
+    it( "should not edit a deleted panel that discord.js still holds", async() => {
+        const { service, guild, masterChannelDB, recorded } = await makeService( {
+            storedMessageId: PANEL_MESSAGE_ID,
+            storedMessageStillExists: false,
+            storedMessageCached: true
+        } );
+
+        await service.refreshControlPanel( guild as never, masterChannelDB as never );
+
         expect( recorded.bulkFetches ).toBe( 1 );
         expect( recorded.editedMessageId ).toBe( OTHER_MESSAGE_ID );
         expect( recorded.stored ).toEqual( [ { messageId: OTHER_MESSAGE_ID, hash: expect.any( String ) } ] );

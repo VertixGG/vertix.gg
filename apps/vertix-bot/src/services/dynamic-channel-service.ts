@@ -3921,8 +3921,14 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
         // One fetch by id, rather than a hundred messages to find something that never moves. That
         // search was a REST call per generator on every restart, against a global budget of about
         // fifty a second - the last part of startup still proportional to how many generators exist.
+        //
+        // Asked of discord rather than of the cache, which is what `force` is for. The bot holds no
+        // intent that would tell it a message was deleted, so a panel somebody removed stays cached
+        // for as long as it keeps being edited - and a fetch by id answers out of the cache first.
+        // The edit that followed was then refused as an unknown message on every refresh, and the
+        // search below, which is what puts a panel back, was never reached.
         let panelMessage = storedMessageId
-            ? await controlChannel.messages.fetch( storedMessageId ).catch( () => null )
+            ? await controlChannel.messages.fetch( { message: storedMessageId, force: true } ).catch( () => null )
             : null;
 
         if ( ! panelMessage ) {

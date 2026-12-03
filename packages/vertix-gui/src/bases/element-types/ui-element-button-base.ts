@@ -116,7 +116,10 @@ export abstract class UIElementButtonBase extends UIElementBase<APIButtonCompone
             if ( override.emoji !== undefined ) {
                 if ( override.emoji.length > 0 ) {
                     result.emoji = parseEmoji( override.emoji ) as APIMessageComponentEmoji;
-                } else {
+                } else if ( result.label ) {
+                    // Only a button with a label can go without its emoji. One that omits its
+                    // label has nothing else to show, and discord.js refuses to send a button
+                    // with neither - which takes the whole message down with it, not the button.
                     delete result.emoji;
                 }
             }

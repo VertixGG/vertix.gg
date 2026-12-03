@@ -12,7 +12,7 @@
     "dependencies": {
         "@vertix.gg/base": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.32.2",
-        "fastmcp": "^1.27.7",
+        "fastmcp": "^4.30.5",
         "zod": "^4.6.7"
     }
 }

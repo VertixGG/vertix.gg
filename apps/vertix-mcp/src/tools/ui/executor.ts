@@ -34,14 +34,14 @@ const SearchSchema = z.object( {
 const SendAdapterSchema = z.object( {
     adapterName: z.string(),
     channelId: z.string(),
-    args: z.record( z.unknown() ).optional()
+    args: z.record( z.string(), z.unknown() ).optional()
 } );
 
 const SendAdapterToUserSchema = z.object( {
     adapterName: z.string(),
     guildId: z.string(),
     userId: z.string(),
-    args: z.record( z.unknown() ).optional()
+    args: z.record( z.string(), z.unknown() ).optional()
 } );
 
 const ButtonSpecSchema = z.object( {

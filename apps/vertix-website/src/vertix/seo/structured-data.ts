@@ -243,7 +243,8 @@ export function buildFaqNode( pathname: string ): JsonLdNode | null {
 export function getStructuredData( pathname: string ): JsonLdNode[] {
     const meta = getRouteMeta( pathname );
 
-    if ( ! meta ) {
+    // A page search is told to leave out has nothing to describe to it.
+    if ( ! meta || meta.noIndex ) {
         return [];
     }
 

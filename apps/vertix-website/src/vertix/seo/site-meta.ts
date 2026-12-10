@@ -24,6 +24,12 @@ export interface RouteMeta {
     description: string;
     /** Left out of the sitemap — thin, duplicated, or not a landing page. */
     noSitemap?: boolean;
+    /**
+     * A real page that search should leave out: it keeps its own title, but goes out with
+     * `noindex` and no canonical. Search Console then lists it under "Excluded by 'noindex' tag",
+     * which is meant - do not run "Validate fix" on it.
+     */
+    noIndex?: boolean;
     /** Relative weight for the sitemap, 0.0–1.0. */
     priority?: number;
     /** Page component, relative to the app root; the sitemap reads its git date. */
@@ -318,6 +324,37 @@ export const ROUTE_META: readonly RouteMeta[] = [
             + "and the dashboard.",
         // Onboarding surface shown after install, not a search landing page.
         noSitemap: true,
+    },
+    /**
+     * One step of `/posts/how-to-setup` on a page of its own - the "explanation" the bot's
+     * `/setup` wizard links to, and so does the guide itself. Each is a slice of the guide, so
+     * search is told to leave it out - but it still needs a title of its own. Without an entry
+     * here it was not prerendered: the raw html was the home page's, and once the app ran, the
+     * tab read "Page Not Found".
+     */
+    {
+        path: "/setup/1",
+        sourcePath: "src/vertix/posts/steps/how-to-setup-step-1.tsx",
+        title: "Setup Step 1: Default Channel Name | VoiceChannels",
+        description: "The name a new temporary voice channel opens with, and how to change it.",
+        noSitemap: true,
+        noIndex: true,
+    },
+    {
+        path: "/setup/2",
+        sourcePath: "src/vertix/posts/steps/how-to-setup-step-2.tsx",
+        title: "Setup Step 2: Channel Buttons | VoiceChannels",
+        description: "The buttons a temporary voice channel's owner gets, and what each one does.",
+        noSitemap: true,
+        noIndex: true,
+    },
+    {
+        path: "/setup/3",
+        sourcePath: "src/vertix/posts/steps/how-to-setup-step-3.tsx",
+        title: "Setup Step 3: Verified Roles | VoiceChannels",
+        description: "The roles the privacy buttons act on, and when to pick one other than @everyone.",
+        noSitemap: true,
+        noIndex: true,
     },
 ];
 

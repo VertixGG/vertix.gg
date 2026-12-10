@@ -51,7 +51,7 @@ export function useDocumentMeta() {
         const meta = getRouteMeta( pathname ),
             title = meta?.title ?? NOT_FOUND_META.title,
             description = meta?.description ?? NOT_FOUND_META.description,
-            canonical = meta ? SITE_ORIGIN + meta.path : null;
+            canonical = meta && ! meta.noIndex ? SITE_ORIGIN + meta.path : null;
 
         document.title = title;
 
@@ -75,7 +75,7 @@ export function useDocumentMeta() {
         setProperty( "og:site_name", SITE_NAME );
         setProperty( "og:title", title );
         setProperty( "og:description", description );
-        setProperty( "og:url", canonical ?? SITE_ORIGIN + pathname );
+        setProperty( "og:url", canonical ?? SITE_ORIGIN + ( meta?.path ?? pathname ) );
         setProperty( "og:image", SITE_ORIGIN + SITE_OG_IMAGE.PATH );
         setProperty( "og:image:width", SITE_OG_IMAGE.WIDTH );
         setProperty( "og:image:height", SITE_OG_IMAGE.HEIGHT );

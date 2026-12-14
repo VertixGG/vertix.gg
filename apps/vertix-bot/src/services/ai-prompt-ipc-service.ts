@@ -1,5 +1,6 @@
 import { PermissionsBitField } from "discord.js";
 
+import { IPC_NO_RESPONSE } from "@vertix.gg/base/src/modules/ipc/ipc-service";
 import { ServiceWithDependenciesBase } from "@vertix.gg/base/src/modules/service/service-with-dependencies-base";
 
 import { AIChannelPromptModel } from "@vertix.gg/data/src/models/ai-channel-prompt-model";
@@ -9,6 +10,8 @@ import {
     AI_PROMPT_IPC_ACTIONS,
     AI_PROMPT_IPC_CHANNELS
 } from "@vertix.gg/definitions/src/ai-prompt-ipc-definitions";
+
+import { ownsSingletonWork } from "@vertix.gg/bot/src/definitions/sharding";
 
 import { resetChannelSession } from "@vertix.gg/bot/src/listeners/mention-handler-private";
 import { resetPublicChannelSession } from "@vertix.gg/bot/src/listeners/mention-handler-public";
@@ -108,10 +111,22 @@ export class AIPromptIPCService extends ServiceWithDependenciesBase<{
 
     private async handleIPCRequest(
         request: IPCRequest<AIPromptIPCRequestPayload>
-    ): Promise<AIPromptIPCResponsePayload> {
+    ): Promise<AIPromptIPCResponsePayload | typeof IPC_NO_RESPONSE> {
         const { payload } = request;
 
         this.logger.log( this.handleIPCRequest, `Received AI prompt IPC request: ${ payload.action }` );
+
+        // The AI client logs in only where `ownsSingletonWork()` holds, but every shard process
+        // subscribes here and the first answer wins - a shard without it would answer "not
+        // authenticated" before the one that can resolve the channel does.
+        if ( ! ownsSingletonWork() ) {
+            this.logger.log(
+                this.handleIPCRequest,
+                `Declining '${ payload.action }' - the AI client runs in another process`
+            );
+
+            return IPC_NO_RESPONSE;
+        }
 
         const target = await this.resolveTarget( payload.channelId ?? payload.caller.channelId );
 

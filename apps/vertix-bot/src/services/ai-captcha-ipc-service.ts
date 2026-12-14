@@ -1,5 +1,6 @@
 import { AttachmentBuilder } from "discord.js";
 
+import { IPC_NO_RESPONSE } from "@vertix.gg/base/src/modules/ipc/ipc-service";
 import { ServiceWithDependenciesBase } from "@vertix.gg/base/src/modules/service/service-with-dependencies-base";
 
 import { AICaptchaChallengeModel } from "@vertix.gg/data/src/models/ai-captcha-challenge-model";
@@ -11,6 +12,8 @@ import {
     AI_CAPTCHA_MAX_ATTEMPTS,
     AI_CAPTCHA_TTL_MS
 } from "@vertix.gg/definitions/src/ai-captcha-ipc-definitions";
+
+import { ownsSingletonWork } from "@vertix.gg/bot/src/definitions/sharding";
 
 import { CaptchaManager } from "@vertix.gg/bot/src/managers/captcha-manager";
 
@@ -100,10 +103,24 @@ export class AICaptchaIPCService extends ServiceWithDependenciesBase<{
 
     private async handleIPCRequest(
         request: IPCRequest<AICaptchaIPCRequestPayload>
-    ): Promise<AICaptchaIPCResponsePayload> {
+    ): Promise<AICaptchaIPCResponsePayload | typeof IPC_NO_RESPONSE> {
         const { payload } = request;
 
         this.logger.log( this.handleIPCRequest, `Received AI captcha IPC request: ${ payload.action }` );
+
+        // The AI client logs in only where `ownsSingletonWork()` holds, but every shard process
+        // subscribes here and the first answer wins. A shard without it used to answer "not
+        // authenticated" faster than the one doing the work - and on a verify it had already
+        // judged the answer and cleared the challenge, so the member was left with neither the
+        // role nor a challenge to try again. It has to stay out before it reads anything.
+        if ( ! ownsSingletonWork() ) {
+            this.logger.log(
+                this.handleIPCRequest,
+                `Declining '${ payload.action }' - the AI client runs in another process`
+            );
+
+            return IPC_NO_RESPONSE;
+        }
 
         switch ( payload.action ) {
             case AI_CAPTCHA_IPC_ACTIONS.SEND_CHALLENGE:

@@ -1943,39 +1943,12 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
                 // newState.channel?.setRTCRegion( masterChannel.rtcRegion );
 
                 const dynamicChannelDB = await dynamic.db;
-                let primaryMessage;
 
                 // Create a primary message.
-                primaryMessage = await this.createPrimaryMessage( dynamic.channel, dynamicChannelDB );
+                const primaryMessage = await this.createPrimaryMessage( dynamic.channel, dynamicChannelDB );
 
-                // Update the database.
-                if ( primaryMessage?.id ) {
-                    // TODO: Find better solution for data versioning.
-                    ChannelModel.$.getModelByVersion( masterChannelDB.version )?.create(
-                        {
-                            where: {
-                                id: dynamicChannelDB.id
-                            }
-                        },
-                        {
-                            key: "primaryMessageId"
-                        },
-                        primaryMessage.id
-                    );
-                }
-
-                if ( primaryMessage?.channel?.id ) {
-                    ChannelModel.$.getModelByVersion( masterChannelDB.version )?.create(
-                        {
-                            where: {
-                                id: dynamicChannelDB.id
-                            }
-                        },
-                        {
-                            key: "primaryMessageChannelId"
-                        },
-                        primaryMessage.channel.id
-                    );
+                if ( primaryMessage ) {
+                    await this.savePrimaryMessage( dynamicChannelDB, primaryMessage );
                 }
 
                 // Ensure user exist.
@@ -2050,6 +2023,42 @@ export class DynamicChannelService extends ServiceWithDependenciesBase<{
         return ( await this.services.uiVersioningAdapterService.get( "VertixBot/DynamicChannelAdapter", channel ) )?.send(
             channel,
             sendArgs
+        );
+    }
+
+    /**
+     * Function savePrimaryMessage() :: Files the primary message under the room it was posted in.
+     *
+     * The room can be gone by the time the message is posted, even though the post went through:
+     * `ChannelService.delete()` removes the room's row first and its discord channel after, so a
+     * send already on its way lands in a channel that still exists for a room that no longer does.
+     * A member who is moved into their new room and straight on to another one does exactly that.
+     *
+     * Writing then is refused anyway - data is never filed under an owner that is not there - but it
+     * is refused as `Owner not found`, a fault, once per key, for a member who did nothing wrong.
+     * So the row is read again here, uncached because the cache can still hold it, and a room that
+     * is gone has nothing saved for it. Its message goes with its channel.
+     */
+    public async savePrimaryMessage( dynamicChannelDB: ChannelExtended, primaryMessage: Message ) {
+        if ( !await ChannelModel.$.getById( dynamicChannelDB.id, false ) ) {
+            this.logger.log(
+                this.savePrimaryMessage,
+                `Guild id: '${ dynamicChannelDB.guildId }', channel id: '${ dynamicChannelDB.channelId }' - ` +
+                    "Channel is gone, not saving its primary message"
+            );
+
+            return;
+        }
+
+        // TODO: Find better solution for data versioning.
+        const dataModel = ChannelModel.$.getModelByVersion( dynamicChannelDB.version );
+
+        await dataModel?.create( { where: { id: dynamicChannelDB.id } }, { key: "primaryMessageId" }, primaryMessage.id );
+
+        await dataModel?.create(
+            { where: { id: dynamicChannelDB.id } },
+            { key: "primaryMessageChannelId" },
+            primaryMessage.channelId
         );
     }
 

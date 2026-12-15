@@ -78,3 +78,110 @@ describe( "VertixBot/Services/DynamicChannel/createPrimaryMessage", () => {
         expect( sent ).toEqual( [] );
     } );
 } );
+
+const ROOM_DB_ID = "6b20c432a18d738e4eb63ad6",
+    PRIMARY_MESSAGE_ID = "830000000000000099";
+
+/**
+ * Stands up only what `savePrimaryMessage` reaches for. What is recorded is every data write, by
+ * key, and every read of the room's row with whether it was allowed to come from the cache.
+ */
+async function makeSaveService( { roomRowExists }: { roomRowExists: boolean } ) {
+    await TestWithServiceLocatorMock.withUIServiceMock();
+
+    const { DynamicChannelService } = await import( "@vertix.gg/bot/src/services/dynamic-channel-service" );
+
+    const { ChannelModel } = await import( "@vertix.gg/data/src/models/channel/channel-model" );
+
+    const reads: { id: string | null; cache: boolean | undefined }[] = [],
+        writes: { where: unknown; key: string; value: unknown }[] = [],
+        versions: string[] = [];
+
+    jest.spyOn( ChannelModel.$, "getById" ).mockImplementation( async( id, cache ) => {
+        reads.push( { id, cache } );
+
+        return ( roomRowExists ? { id } : null ) as never;
+    } );
+
+    jest.spyOn( ChannelModel.$, "getModelByVersion" ).mockImplementation( ( version ) => {
+        versions.push( version );
+
+        return {
+            create: async( args: unknown, keys: { key: string }, value: unknown ) => {
+                writes.push( { where: args, key: keys.key, value } );
+
+                return null;
+            }
+        } as never;
+    } );
+
+    const logged: string[] = [];
+
+    const service = Object.create( DynamicChannelService.prototype ) as InstanceType<typeof DynamicChannelService>;
+
+    Object.assign( service, {
+        logger: {
+            log: ( _caller: unknown, message: string ) => logged.push( message ),
+            error: () => {
+                throw new Error( "savePrimaryMessage must not log an error" );
+            }
+        }
+    } );
+
+    return { service, reads, writes, versions, logged };
+}
+
+const ROOM_DB = {
+    id: ROOM_DB_ID,
+    guildId: GUILD_ID,
+    channelId: CHANNEL_ID,
+    version: "0.0.0.3"
+};
+
+const PRIMARY_MESSAGE = { id: PRIMARY_MESSAGE_ID, channelId: CHANNEL_ID };
+
+describe( "VertixBot/Services/DynamicChannel/savePrimaryMessage", () => {
+
+    it( "should file the primary message under a room that is still there", async() => {
+        const { service, writes, versions } = await makeSaveService( { roomRowExists: true } );
+
+        await service.savePrimaryMessage( ROOM_DB as never, PRIMARY_MESSAGE as never );
+
+        expect( versions ).toEqual( [ "0.0.0.3" ] );
+
+        expect( writes ).toEqual( [
+            { where: { where: { id: ROOM_DB_ID } }, key: "primaryMessageId", value: PRIMARY_MESSAGE_ID },
+            { where: { where: { id: ROOM_DB_ID } }, key: "primaryMessageChannelId", value: CHANNEL_ID }
+        ] );
+    } );
+
+    /**
+     * The regression this exists for. `ChannelService.delete()` removes the room's row before its
+     * discord channel, so the post goes through - the channel is still there - while the room is
+     * not. Writing then was refused as `Owner not found`, once per key, logged as a fault. The row
+     * has to be the thing checked: the channel still answers, which is why the send succeeded.
+     */
+    it( "should save nothing, and log no error, for a room whose row is gone", async() => {
+        const { service, writes, logged } = await makeSaveService( { roomRowExists: false } );
+
+        await service.savePrimaryMessage( ROOM_DB as never, PRIMARY_MESSAGE as never );
+
+        expect( writes ).toEqual( [] );
+
+        expect( logged ).toEqual( [
+            `Guild id: '${ GUILD_ID }', channel id: '${ CHANNEL_ID }' - Channel is gone, not saving its primary message`
+        ] );
+    } );
+
+    /**
+     * `ChannelService.delete()` clears the cached row by its channel id, and a read by row id is
+     * filed under the row id - so a cached read can still answer with a room that is gone.
+     */
+    it( "should read the room's row past the cache", async() => {
+        const { service, reads } = await makeSaveService( { roomRowExists: true } );
+
+        await service.savePrimaryMessage( ROOM_DB as never, PRIMARY_MESSAGE as never );
+
+        expect( reads ).toEqual( [ { id: ROOM_DB_ID, cache: false } ] );
+    } );
+} );

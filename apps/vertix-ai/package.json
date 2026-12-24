@@ -12,14 +12,14 @@
         "vertix-ai:typecheck": "bunx --bun tsc --noEmit"
     },
     "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@modelcontextprotocol/sdk": "^1.32.3",
         "@vertix.gg/ai": "workspace:*",
         "@vertix.gg/base": "workspace:*",
         "@vertix.gg/definitions": "workspace:*",
         "@vertix.gg/gui": "workspace:*",
         "@vertix.gg/prisma": "workspace:*",
         "@vertix.gg/utils": "workspace:*",
-        "discord.js": "^14.27.0",
+        "discord.js": "^14.28.1",
         "dotenv": "^16.0.3",
         "picocolors": "^1.0.1"
     }

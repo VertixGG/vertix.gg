@@ -5,7 +5,7 @@ import { EventBus } from "@vertix.gg/base/src/modules/event-bus/event-bus";
 
 import { ServiceLocator } from "@vertix.gg/base/src/modules/service/service-locator";
 
-import { AuditLogEvent, ChannelType } from "discord.js";
+import { AuditLogEvent, ChannelType, DiscordAPIError, RESTJSONErrorCodes } from "discord.js";
 
 import { TopGGManager } from "@vertix.gg/bot/src/managers/top-gg-manager";
 
@@ -126,6 +126,35 @@ export class GuildManager extends InitializeBase {
         this.debounce( this.updateStatsBound, DEFAULT_UPDATE_STATS_DEBOUNCE_DELAY );
     }
 
+    /**
+     * Function onMissingAfterReconnect() :: Handles guilds the bot was removed from while it was
+     * disconnected, which discord raises no `guildDelete` for.
+     *
+     * Leaving deletes a guild's rows, so being absent from the list only nominates it: discord is asked
+     * about each one, and only its saying that the guild does not exist counts as a removal. The request
+     * is forced, because the cache still holds the guild and would answer for it.
+     */
+    public async onMissingAfterReconnect( client: Client, guilds: Guild[] ) {
+        for ( const guild of guilds ) {
+            try {
+                if ( ! await this.isGuildGone( client, guild ) ) {
+                    continue;
+                }
+
+                // discord.js drops a guild from its cache before raising `guildDelete`.
+                client.guilds.cache.delete( guild.id );
+
+                await this.onLeave( client, guild );
+            } catch( error ) {
+                this.logger.error(
+                    this.onMissingAfterReconnect,
+                    `Guild id: '${ guild.id }' - Failed to handle a removal that happened while disconnected`,
+                    error
+                );
+            }
+        }
+    }
+
     public async onJoined( guild: Guild, defaultChannel: TextChannel, user?: User ) {
         const welcomeAdapter = this.uiService.get( "VertixBot/UI-General/WelcomeAdapter" );
 
@@ -141,6 +170,20 @@ export class GuildManager extends InitializeBase {
         } catch( error ) {
             // A failure to greet should never take down the bot.
             this.logger.error( this.onJoined, `Guild id: '${ guild.id }' - Failed to send the welcome message`, error );
+        }
+    }
+
+    private async isGuildGone( client: Client, guild: Guild ): Promise<boolean> {
+        try {
+            await client.guilds.fetch( { guild: guild.id, force: true } );
+
+            return false;
+        } catch( error ) {
+            if ( error instanceof DiscordAPIError && RESTJSONErrorCodes.UnknownGuild === error.code ) {
+                return true;
+            }
+
+            throw error;
         }
     }
 
